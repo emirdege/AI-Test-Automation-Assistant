@@ -1,0 +1,304 @@
+openapi: 3.1.0
+info:
+  title: AI Test Automation Assistant API
+  description: |
+    QA mühendisleri için UI test otomasyonu analiz ve dönüştürme API'si.
+    Bu API, test kodlarını analiz eder, iyileştirme önerileri sunar ve
+    farklı framework'ler arasında dönüştürme yapar.
+  version: 1.0.0
+  contact:
+    name: API Desteği
+
+servers:
+  - url: /api
+    description: Yerel geliştirme sunucusu
+
+tags:
+  - name: Analysis
+    description: Test kodu analiz ve dönüştürme işlemleri
+
+paths:
+  /analyze-test:
+    post:
+      summary: Test kodunu analiz et ve dönüştür
+      description: |
+        Verilen test kodunu analiz eder, iyileştirme önerileri üretir ve
+        istenirse farklı bir framework'e dönüştürür.
+      operationId: analyzeTest
+      tags:
+        - Analysis
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestAnalysisRequest'
+            examples:
+              selenium-to-playwright:
+                summary: Selenium'dan Playwright'a dönüştürme
+                value:
+                  code: |
+                    [Test]
+                    public void LoginTest()
+                    {
+                        driver.Navigate().GoToUrl("https://example.com/login");
+                        Thread.Sleep(2000);
+                        driver.FindElement(By.Id("username")).SendKeys("testuser");
+                        driver.FindElement(By.Id("password")).SendKeys("password123");
+                        driver.FindElement(By.XPath("//button[@type='submit']")).Click();
+                        Thread.Sleep(3000);
+                        Assert.IsTrue(driver.FindElement(By.ClassName("dashboard")).Displayed);
+                    }
+                  sourceStack: selenium-csharp
+                  targetStack: playwright-ts
+                  options:
+                    optimizeWaits: true
+                    addComments: true
+                    usePageObject: false
+              optimize-only:
+                summary: Sadece optimizasyon
+                value:
+                  code: |
+                    test('login flow', async ({ page }) => {
+                      await page.goto('https://example.com');
+                      await page.waitForTimeout(2000);
+                      await page.click('#login-btn');
+                    });
+                  sourceStack: playwright-ts
+                  targetStack: keep-same
+                  options:
+                    optimizeWaits: true
+                    addComments: false
+                    usePageObject: false
+      responses:
+        '200':
+          description: Analiz başarılı
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestAnalysisResponse'
+              examples:
+                success:
+                  summary: Başarılı analiz yanıtı
+                  value:
+                    analysis:
+                      - severity: critical
+                        line: "4"
+                        issue: "Thread.Sleep(2000) hard-coded bekleme kullanılmış"
+                        suggestion: "Explicit wait kullanın: WebDriverWait ile element görünür olana kadar bekleyin"
+                      - severity: warning
+                        line: "7"
+                        issue: "XPath selector kullanılmış, UI değişikliklerine karşı kırılgan"
+                        suggestion: "data-testid attribute kullanmayı düşünün"
+                      - severity: info
+                        line: "1-10"
+                        issue: "Test inline selector'lar içeriyor"
+                        suggestion: "Page Object pattern ile selector'ları ayırın"
+                    improvedCode: |
+                      import { test, expect } from '@playwright/test';
+
+                      test('login flow', async ({ page }) => {
+                        // Navigate to login page
+                        await page.goto('https://example.com/login');
+
+                        // Wait for login form to be visible
+                        await page.waitForSelector('[data-testid="login-form"]');
+
+                        // Fill credentials
+                        await page.fill('[data-testid="username"]', 'testuser');
+                        await page.fill('[data-testid="password"]', 'password123');
+
+                        // Submit form
+                        await page.click('[data-testid="submit-btn"]');
+
+                        // Verify dashboard is visible
+                        await expect(page.locator('[data-testid="dashboard"]')).toBeVisible();
+                      });
+                    warnings:
+                      - "Selector'ların gerçek data-testid değerleriyle güncellenmesi gerekebilir"
+        '400':
+          description: Geçersiz istek
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                empty-code:
+                  summary: Boş kod hatası
+                  value:
+                    error: "Validation hatası"
+                    details: "Test kodu boş olamaz"
+                invalid-framework:
+                  summary: Geçersiz framework
+                  value:
+                    error: "Validation hatası"
+                    details: "Geçersiz sourceStack değeri"
+        '500':
+          description: Sunucu hatası
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                ai-error:
+                  summary: AI servis hatası
+                  value:
+                    error: "AI servisi şu an kullanılamıyor"
+                    details: "Lütfen birkaç dakika sonra tekrar deneyin"
+        '504':
+          description: Zaman aşımı
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                timeout:
+                  summary: Zaman aşımı hatası
+                  value:
+                    error: "İstek zaman aşımına uğradı"
+                    details: "Analiz 30 saniye içinde tamamlanamadı. Daha kısa kod deneyin."
+
+components:
+  schemas:
+    FrameworkId:
+      type: string
+      description: Desteklenen framework tanımlayıcıları
+      enum:
+        - selenium-csharp
+        - selenium-java
+        - selenium-python
+        - selenium-js
+        - playwright-ts
+        - playwright-js
+        - playwright-python
+        - playwright-csharp
+        - cypress-js
+        - cypress-ts
+        - testcafe-js
+        - testcafe-ts
+        - webdriverio-js
+        - webdriverio-ts
+
+    TargetStack:
+      oneOf:
+        - $ref: '#/components/schemas/FrameworkId'
+        - type: string
+          enum:
+            - keep-same
+      description: Hedef framework veya 'keep-same' (aynı kalsın)
+
+    Severity:
+      type: string
+      description: Analiz öğesinin önem derecesi
+      enum:
+        - critical
+        - warning
+        - info
+
+    TransformOptions:
+      type: object
+      description: Dönüştürme seçenekleri
+      required:
+        - optimizeWaits
+        - addComments
+        - usePageObject
+      properties:
+        optimizeWaits:
+          type: boolean
+          description: Wait ve selector optimizasyonu uygula
+          example: true
+        addComments:
+          type: boolean
+          description: Açıklayıcı yorumlar ekle
+          example: false
+        usePageObject:
+          type: boolean
+          description: Page Object pattern uygula
+          example: false
+
+    TestAnalysisRequest:
+      type: object
+      description: Test analiz isteği
+      required:
+        - code
+        - sourceStack
+        - targetStack
+        - options
+      properties:
+        code:
+          type: string
+          description: Analiz edilecek test kodu
+          minLength: 1
+          maxLength: 10000
+          example: |
+            [Test]
+            public void LoginTest()
+            {
+                driver.FindElement(By.Id("username")).SendKeys("user");
+            }
+        sourceStack:
+          $ref: '#/components/schemas/FrameworkId'
+        targetStack:
+          $ref: '#/components/schemas/TargetStack'
+        options:
+          $ref: '#/components/schemas/TransformOptions'
+
+    AnalysisItem:
+      type: object
+      description: Tek bir analiz öğesi
+      required:
+        - severity
+        - line
+        - issue
+        - suggestion
+      properties:
+        severity:
+          $ref: '#/components/schemas/Severity'
+        line:
+          type: string
+          description: Satır numarası veya aralık
+          example: "15"
+        issue:
+          type: string
+          description: Tespit edilen sorun
+          example: "Thread.Sleep kullanımı tespit edildi"
+        suggestion:
+          type: string
+          description: Önerilen çözüm
+          example: "Explicit wait kullanın"
+
+    TestAnalysisResponse:
+      type: object
+      description: Test analiz yanıtı
+      required:
+        - analysis
+        - improvedCode
+      properties:
+        analysis:
+          type: array
+          description: Analiz sonuçları listesi
+          items:
+            $ref: '#/components/schemas/AnalysisItem'
+        improvedCode:
+          type: string
+          description: İyileştirilmiş/dönüştürülmüş kod
+        warnings:
+          type: array
+          description: Uyarı mesajları (opsiyonel)
+          items:
+            type: string
+
+    ApiError:
+      type: object
+      description: API hata yanıtı
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Hata mesajı
+          example: "Validation hatası"
+        details:
+          type: string
+          description: Detaylı açıklama
+          example: "Test kodu boş olamaz"

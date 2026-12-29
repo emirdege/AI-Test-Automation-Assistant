@@ -16,7 +16,7 @@ const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 /**
  * Default model if not specified
  */
-const DEFAULT_MODEL = 'google/gemma-3-27b-it:free';
+const DEFAULT_MODEL = 'openrouter/free';
 
 /**
  * Custom error class for OpenRouter API errors
